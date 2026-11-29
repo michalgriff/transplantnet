@@ -150,7 +150,22 @@ class TransplantService(rpyc.Service):
                 if patient is None:
                     continue
 
+                organ["status"] = "allocated"
+                patient["status"] = "matched"
             
+                match = {
+                            "donor_id": organ["donor_id"],
+                            "patient_id": patient["patient_id"],
+                            "organ_type": organ["organ_type"],
+                            "harvest_center": organ["harvest_center"],
+                            "hospital_name": patient["hospital_name"],
+                            "urgency": patient["urgency"]
+                            }
+            
+                matches.append(match)
+                new_matches.append(match.copy())
+            
+                return new_matches
 
         
 if __name__ == "__main__":
