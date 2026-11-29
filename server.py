@@ -7,8 +7,24 @@ organs = []
 patients = []
 matches = []
 subscriptions = {}
+notifications = {}
+
 
 lock = threading.Lock()
+
+def publish_organ(organ):
+    for hospital, organ_types in subscriptions.items():
+        if organ["organ_type"] in organ_types:
+            if hospital not in notifications:
+                notifications[hospital] = []
+
+            message = (
+                f"New {organ['organ_type']} available "
+                f"({organ['blood_type']}) from "
+                f"{organ['harvest_center']}."
+            )
+
+            notifications[hospital].append(message)
 
 
 class TransplantService(rpyc.Service):
@@ -21,6 +37,7 @@ class TransplantService(rpyc.Service):
             organ_type, blood_type, donor_id, harvest_center
         )):
             return "Error: All registration fields must be text. "
+
         
         organ_type = organ_type.strip().lower()
         blood_type = blood_type.strip().upper()
@@ -54,6 +71,7 @@ class TransplantService(rpyc.Service):
             }
 
             organs.append(organ)
+            publish_organ(organ)
 
             available = sum(
                 o["status"] == "available" for o in organs
@@ -96,16 +114,16 @@ class TransplantService(rpyc.Service):
             return "Error: Urgency must be between 1 and 6."
         
         with lock:
-             for patient in patients:
+            for patient in patients:
                 if patient["patient_id"] == patient_id:
                     return "Error: Patient already registered."
-        patient = {
-                "patient_id": patient_id,
-                "organ_needed": organ_needed,
-                "blood_type": blood_type,
-                "urgency": urgency,
-                "hospital_name": hospital_name,
-                "status": "waiting"
+            patient = {
+                    "patient_id": patient_id,
+                    "organ_needed": organ_needed,
+                    "blood_type": blood_type,
+                    "urgency": urgency,
+                    "hospital_name": hospital_name,
+                    "status": "waiting"
             }
 
         patients.append(patient)
@@ -165,8 +183,36 @@ class TransplantService(rpyc.Service):
                 matches.append(match)
                 new_matches.append(match.copy())
             
-                return new_matches
+        return new_matches
+            
+    def exposed_subscribe(self, hospital_name, organ_type):
+        if not all(isinstance(value, str) for value in (
+            hospital_name, organ_type
+        )):
+            return "Error: Subscription fields must be text."
+        hospital_name = hospital_name.strip()
+        organ_type = organ_type.strip().lower()
 
+        if not hospital_name:
+            return "Error: Enter hospital name."
+
+        if organ_type not in {"kidney", "liver", "heart", "lung"}:
+            return "Error: Invalid organ type."
+
+        with lock:
+            if hospital_name not in subscriptions:
+                subscriptions[hospital_name] = set()
+
+            subscriptions[hospital_name].add(organ_type)
+
+            return f"{hospital_name} subscribed to {organ_type} notifications."
+
+    def exposed_get_notifications(self, hospital_name):
+        if not isinstance(hospital_name, str):
+            return "Error: Hospital name must be text."
+        
+        with lock:
+            return notifications.pop(hospital_name.strip(), [])
         
 if __name__ == "__main__":
     server = ThreadedServer(
