@@ -1,6 +1,7 @@
 import rpyc
 import threading
 from rpyc.utils.server import ThreadedServer
+from matching import find_match
 
 organs = []
 patients = []
@@ -135,6 +136,23 @@ class TransplantService(rpyc.Service):
     def exposed_get_matches(self):
         with lock:
             return [match.copy() for match in matches]
+
+    def exposed_allocate_organs(self):
+        with lock:
+            new_matches = []
+
+            for organ in organs:
+                if organ["status"] != "available":
+                    continue
+
+                patient = find_match(organ, patients)
+
+                if patient is None:
+                    continue
+
+            
+
+        
 if __name__ == "__main__":
     server = ThreadedServer(
         TransplantService,

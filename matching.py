@@ -17,7 +17,7 @@ def find_match(organ, patients):
         return None
 
 
-    for patient in patient :
+    for patient in patients:
         if (
             patient["status"] == "waiting"
             and patient["organ_needed"] == organ["organ_type"]
