@@ -67,6 +67,56 @@ try:
                         f"Blood Type: {organ['blood_type']} | "
                         f"Center: {organ['harvest_center']}"
                     )
+                elif choice == "4":
+            new_matches = conn.root.allocate_organs()
+
+            if not new_matches:
+                print("No compatible matches found.")
+            else:
+                for match in new_matches:
+                    print(
+                        f"Match found: Donor {match['donor_id']} "
+                        f"to Patient {match['patient_id']} | "
+                        f"Organ: {match['organ_type']} | "
+                        f"Hospital: {match['hospital_name']}"
+                    )
+
+        elif choice == "5":
+            matches = conn.root.get_matches()
+
+            if not matches:
+                print("No completed matches.")
+            else:
+                for match in matches:
+                    print(
+                        f"Donor: {match['donor_id']} | "
+                        f"Patient: {match['patient_id']} | "
+                        f"Organ: {match['organ_type']} | "
+                        f"Hospital: {match['hospital_name']} | "
+                        f"Urgency: {match['urgency']}"
+                    )
+        elif choice == "6":
+            hospital_name = input("Enter hospital name: ")
+            organ_type = input("Enter organ type to subscribe to: ")
+
+            result = conn.root.subscribe(hospital_name, organ_type)
+            print(result)
+
+        elif choice == "7":
+            hospital_name = input("Enter hospital name: ")
+            notifications = conn.root.get_notifications(hospital_name)
+
+            if not notifications:
+                print("No new notifications.")
+            else:
+                for notification in notifications:
+                    print(notification)
+        elif choice == "8":
+            print("Disconnecting from TransplantNet...")
+            break
+
+        else:
+            print("Invalid choice. Please try again.")
 
 
 finally:
