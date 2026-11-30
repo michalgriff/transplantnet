@@ -67,7 +67,7 @@ try:
                         f"Blood Type: {organ['blood_type']} | "
                         f"Center: {organ['harvest_center']}"
                     )
-                elif choice == "4":
+        elif choice == "4":
             new_matches = conn.root.allocate_organs()
 
             if not new_matches:

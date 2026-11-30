@@ -2,6 +2,8 @@ import rpyc
 import threading
 from rpyc.utils.server import ThreadedServer
 from matching import find_match
+import json
+from pathlib import Path
 
 organs = []
 patients = []
@@ -11,6 +13,19 @@ notifications = {}
 
 
 lock = threading.Lock()
+
+def initialize_data():
+    file_path = Path(__file__).with_name("preload.json")
+
+    with open(file_path, "r") as file:
+        data = json.load(file)
+
+    organs.extend(data["organs"])
+    patients.extend(data["patients"])
+
+    print(f"Loaded {len(organs)} organs.")
+    print(f"Loaded {len(patients)} patients.")
+
 
 def publish_organ(organ):
     for hospital, organ_types in subscriptions.items():
@@ -215,6 +230,7 @@ class TransplantService(rpyc.Service):
             return notifications.pop(hospital_name.strip(), [])
         
 if __name__ == "__main__":
+    initialize_data()
     server = ThreadedServer(
         TransplantService,
         port=8000
