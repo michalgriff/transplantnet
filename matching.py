@@ -1,22 +1,22 @@
 import rpyc
 
-
-def blood_compatible(donor_blood, patient_blood):
-    compatibility = {
+compatibility = {
         "O": {"O", "A", "B", "AB"},
         "A": {"A", "AB"},
         "B": {"B", "AB"},
-        "AB": {"AB"}
+        "AB": {"AB"},
     }
 
+def blood_compatible(donor_blood, patient_blood):
     return patient_blood in compatibility.get(donor_blood, set())
+
 def find_match(organ, patients):
-    eligible = []
 
     if organ["status"] != "available":
         return None
 
-
+    eligible = []
+    
     for patient in patients:
         if (
             patient["status"] == "waiting"
