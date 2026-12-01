@@ -1,7 +1,7 @@
 import rpyc
 import threading
 from rpyc.utils.server import ThreadedServer
-from matching import find_match
+from matching import blood_compatible, find_match
 import json
 from pathlib import Path
 
@@ -28,18 +28,27 @@ def initialize_data():
 
 
 def publish_organ(organ):
-    for hospital, organ_types in subscriptions.items():
-        if organ["organ_type"] in organ_types:
-            if hospital not in notifications:
-                notifications[hospital] = []
+    # Notify subscribed hospitals that have a waiting patient who could use this organ
+    for hospital_name, organ_types in subscriptions.items():
+        if organ["organ_type"] not in organ_types:
+            continue
 
-            message = (
-                f"New {organ['organ_type']} available "
-                f"({organ['blood_type']}) from "
-                f"{organ['harvest_center']}."
-            )
+        for patient in patients:
+            if (
+                patient["hospital_name"] == hospital_name
+                and patient["status"] == "waiting"
+                and patient["organ_needed"] == organ["organ_type"]
+                and blood_compatible(organ["blood_type"], patient["blood_type"])
+            ):
+                if hospital_name not in notifications:
+                    notifications[hospital_name] = []
 
-            notifications[hospital].append(message)
+                notifications[hospital_name].append(
+                    f"A potentially compatible {organ['organ_type']} was registered "
+                    f"({organ['blood_type']}) by {organ['harvest_center']}. "
+                    "The server will evaluate recipient matches."
+                )
+                break
 
 
 class TransplantService(rpyc.Service):
@@ -87,17 +96,27 @@ class TransplantService(rpyc.Service):
 
             organs.append(organ)
             publish_organ(organ)
+            new_matches = self.allocate_organs_locked()
+            available = sum(o["status"] == "available" for o in organs)
 
-            available = sum(
-                o["status"] == "available" for o in organs
-            )
-
-
-            return (
+            result = (
                 f"Organ registered: {organ_type} ({blood_type}) "
                 f"from Donor {donor_id} - {harvest_center}. "
                 f"Total organs available: {available}"
             )
+
+            if new_matches:
+                result += "\nAutomatic allocation:"
+
+                for match in new_matches:
+                    result += (
+                        f"\n{match['organ_type']} from donor {match['donor_id']} "
+                        f"allocated to patient {match['patient_id']} "
+                        f"at {match['hospital_name']} "
+                        f"(urgency {match['urgency']})."
+                    )
+
+            return result
 
     def exposed_register_patient(
         self,
@@ -141,18 +160,30 @@ class TransplantService(rpyc.Service):
                     "status": "waiting"
             }
 
-        patients.append(patient)
-            
-        waiting = sum(
-                p["status"] == "waiting" for p in patients
-            )
+            patients.append(patient)
+            new_matches = self.allocate_organs_locked()
+            waiting = sum(p["status"] == "waiting" for p in patients)
 
-        return (
+            result = (
                 f"Patient registered: {patient_id} needs {organ_needed} "
                 f"({blood_type}), urgency level {urgency}, "
                 f"from {hospital_name}. "
                 f"Total patients waiting: {waiting}"
             )
+
+            if new_matches:
+                result += "\nAutomatic allocation:"
+
+                for match in new_matches:
+                    result += (
+                        f"\n{match['organ_type']} from donor {match['donor_id']} "
+                        f"allocated to patient {match['patient_id']} "
+                        f"at {match['hospital_name']} "
+                        f"(urgency {match['urgency']})."
+                    )
+
+            return result
+
     def exposed_get_organs(self):
         with lock:
             return [
@@ -170,36 +201,57 @@ class TransplantService(rpyc.Service):
         with lock:
             return [match.copy() for match in matches]
 
+    def allocate_organs_locked(self):
+        # Greedy allocation; caller must hold the lock
+        new_matches = []
+
+        for organ in organs:
+            if organ["status"] != "available":
+                continue
+
+            patient = find_match(organ, patients)
+            if patient is None:
+                continue
+
+            organ["status"] = "allocated"
+            patient["status"] = "matched"
+
+            match = {
+                "donor_id": organ["donor_id"],
+                "patient_id": patient["patient_id"],
+                "organ_type": organ["organ_type"],
+                "harvest_center": organ["harvest_center"],
+                "hospital_name": patient["hospital_name"],
+                "urgency": patient["urgency"],
+                "status": "allocated",
+            }
+            matches.append(match)
+            new_matches.append(match.copy())
+
+            if patient["hospital_name"] not in notifications:
+                notifications[patient["hospital_name"]] = []
+
+            notifications[patient["hospital_name"]].append(
+                f"MATCH FOUND: {match['organ_type']} from donor {match['donor_id']} "
+                f"allocated to patient {match['patient_id']} at "
+                f"{match['hospital_name']} (urgency {match['urgency']})."
+            )
+
+        return new_matches
+
     def exposed_allocate_organs(self):
         with lock:
-            new_matches = []
+            return self.allocate_organs_locked()
 
-            for organ in organs:
-                if organ["status"] != "available":
-                    continue
+    def exposed_get_hospital_matches(self, hospital_name):
+        if not isinstance(hospital_name, str):
+            return []
+        with lock:
+            return [
+                m.copy() for m in matches
+                if m["hospital_name"] == hospital_name.strip()
+            ]
 
-                patient = find_match(organ, patients)
-
-                if patient is None:
-                    continue
-
-                organ["status"] = "allocated"
-                patient["status"] = "matched"
-            
-                match = {
-                            "donor_id": organ["donor_id"],
-                            "patient_id": patient["patient_id"],
-                            "organ_type": organ["organ_type"],
-                            "harvest_center": organ["harvest_center"],
-                            "hospital_name": patient["hospital_name"],
-                            "urgency": patient["urgency"]
-                            }
-            
-                matches.append(match)
-                new_matches.append(match.copy())
-            
-        return new_matches
-            
     def exposed_subscribe(self, hospital_name, organ_type):
         if not all(isinstance(value, str) for value in (
             hospital_name, organ_type
@@ -224,7 +276,7 @@ class TransplantService(rpyc.Service):
 
     def exposed_get_notifications(self, hospital_name):
         if not isinstance(hospital_name, str):
-            return "Error: Hospital name must be text."
+            return ["Error: Hospital name must be text."]
         
         with lock:
             return notifications.pop(hospital_name.strip(), [])
