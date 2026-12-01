@@ -28,7 +28,6 @@ def initialize_data():
 
 
 def publish_organ(organ):
-    # Notify subscribed hospitals that have a waiting patient who could use this organ
     for hospital_name, organ_types in subscriptions.items():
         if organ["organ_type"] not in organ_types:
             continue
@@ -202,7 +201,6 @@ class TransplantService(rpyc.Service):
             return [match.copy() for match in matches]
 
     def allocate_organs_locked(self):
-        # Greedy allocation; caller must hold the lock
         new_matches = []
 
         for organ in organs:
