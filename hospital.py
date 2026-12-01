@@ -2,7 +2,12 @@ import rpyc
 
 
 def main():
-    conn = rpyc.connect("localhost", 8000)
+    try:
+        conn = rpyc.connect("localhost", 8000)
+    except OSError:
+        print("Error: TransplantNet server is unavailable.")
+        print("Please ensure the server is running and try again.")
+        return
 
     try:
         print(conn.root.ping())
