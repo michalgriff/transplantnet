@@ -95,8 +95,13 @@ class TransplantService(rpyc.Service):
 
             organs.append(organ)
             publish_organ(organ)
+            
             new_matches = self.allocate_organs_locked()
-            available = sum(o["status"] == "available" for o in organs)
+            available = 0
+
+            for organ in organs:
+                if organ["status"] == "available":
+                    available += 1
 
             result = (
                 f"Organ registered: {organ_type} ({blood_type}) "
@@ -161,7 +166,11 @@ class TransplantService(rpyc.Service):
 
             patients.append(patient)
             new_matches = self.allocate_organs_locked()
-            waiting = sum(p["status"] == "waiting" for p in patients)
+            waiting = 0
+
+            for organ in organs:
+                if organ["status"] == "available":
+                    waiting += 1
 
             result = (
                 f"Patient registered: {patient_id} needs {organ_needed} "
